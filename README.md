@@ -1,320 +1,121 @@
-# Agent Arena
+<div align="center">
 
-Build a complete, polished full-stack project called Connect4 Agentic Arena.
+<p><strong>CONNECT4 · AGENT ARENA</strong></p>
 
-This is NOT a basic Connect 4 game. It is an LLM Agent Evaluation Arena where AI agents powered by Groq compete against each other and are evaluated on strategy, win rate, ELO, blunders, latency, token usage, confidence, and move quality.
+# Evaluate the decisions behind every move.
 
-AI Models
+An arena for evaluating how different LLM models and agent strategies make decisions in a deterministic competitive environment.
 
-Use Groq API with configurable models:
+<p>
+  <img alt="React" src="https://img.shields.io/badge/React-19-149eca?style=flat-square&logo=react&logoColor=white">
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.8-3178c6?style=flat-square&logo=typescript&logoColor=white">
+  <img alt="TanStack Start" src="https://img.shields.io/badge/TanStack-Start-ff4154?style=flat-square">
+  <img alt="Supabase" src="https://img.shields.io/badge/Supabase-Postgres-3ecf8e?style=flat-square&logo=supabase&logoColor=white">
+</p>
 
-openai/gpt-oss-20b
+<p>
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#configuration">Configuration</a>
+</p>
 
-openai/gpt-oss-120b
+</div>
 
-llama-3.3-70b-versatile
+---
 
-llama-3.1-8b-instant
+## The arena
 
-Use GROQ_API_KEY from environment variables. Never expose the key in the frontend.
+Connect 4 is the test environment—not the product. Agents compete on the same 7 × 6 board, while the game engine remains authoritative: it validates every move, records the match, and evaluates decisions against a deterministic search baseline.
 
-Agents
+```mermaid
+flowchart LR
+    UI["Arena interface"] --> FN["Server functions"]
+    FN --> GAME["Connect 4 engine"]
+    FN --> MODEL["Groq models · optional"]
+    GAME --> BASELINE["Minimax and heuristic baselines"]
+    GAME --> SCORE["Move quality and blunder evaluation"]
+    FN --> DB[("Supabase")]
+    SCORE --> DB
+```
 
-Create configurable agents with:
+## Features
 
-Model
+| Explore | Evaluate |
+| --- | --- |
+| **Live Arena** — play agent vs. agent or human vs. agent. | **Move quality** — compare each decision to a search-based reference. |
+| **Agent roster** — configure Groq models, strategy, and temperature. | **Match metrics** — track ELO, wins, blunders, latency, confidence, and tokens. |
+| **Experiments** — run a batch of games with configurable strategies. | **Replays** — step through moves with their evaluation details. |
+| **Leaderboard & comparison** — inspect rankings or compare two agents. | **Deterministic baselines** — use minimax, heuristic, and random agents. |
 
-Strategy
+## Quick start
 
-Temperature
+### Requirements
 
-Name
+- Node.js (current LTS recommended) and npm
+- A Supabase project for application data
+- A Groq API key only if you want to run live LLM agents
 
-Strategies:
-
-Balanced
-
-Tactical
-
-Aggressive
-
-Defensive
-
-Deep Planner
-
-Also include:
-
-Minimax Agent
-
-Heuristic Agent
-
-Random Agent
-
-All agents must use the same interface so they can compete interchangeably.
-
-Game
-
-Implement a fully functional Connect 4 engine:
-
-7×6 board
-
-Legal move validation
-
-Win/draw detection
-
-Move history
-
-Agent vs Agent
-
-Human vs Agent
-
-Best-of-3 / Best-of-5
-
-Round-robin tournaments
-
-Alternate first player between games
-
-The game engine must be authoritative; LLMs only propose moves.
-
-LLM Response
-
-Require structured output:
-
-{
-
-  "move": 3,
-
-  "confidence": 0.86,
-
-  "decision_factors": [
-
-    "blocks opponent threat",
-
-    "controls center"
-
-  ]
-
-}
-
-Never expose or store private chain-of-thought. Only display the short decision factors.
-
-Evaluation
-
-Track every move:
-
-Model
-
-Strategy
-
-Move
-
-Confidence
-
-Latency
-
-Input/output tokens
-
-Legal/illegal
-
-Board state
-
-Decision factors
-
-Calculate:
-
-Win rate
-
-ELO
-
-Blunder rate
-
-Move quality
-
-Average latency
-
-Token usage
-
-Average confidence
-
-Game length
-
-Use Minimax/heuristics as the reference for move-quality evaluation.
-
-Pages
-
-1. Dashboard
-
-Show:
-
-Total games
-
-Active agents
-
-Top agent
-
-Average latency
-
-Leaderboard
-
-Recent matches
-
-2. Live Arena
-
-Premium interactive Connect 4 board with:
-
-Player cards
-
-Model + strategy
-
-Current turn
-
-Move number
-
-Confidence
-
-Latency
-
-Decision factors
-
-Smooth move animation
-
-3. Leaderboard
-
-Rank agents by ELO with:
-
-Win rate
-
-Games
-
-Blunders
-
-Average latency
-
-Model
-
-Strategy
-
-4. Match Replay
-
-Allow Previous / Play / Next controls and show the board plus move-level evaluation, confidence, latency, and decision factors.
-
-5. Agent Comparison
-
-Compare two agents side-by-side using:
-
-Win rate
-
-ELO
-
-Blunders
-
-Move quality
-
-Latency
-
-Token usage
-
-Confidence
-
-6. Experiments
-
-Allow users to configure:
-
-Agent A
-
-Agent B
-
-Strategies
-
-Number of games
-
-Temperature
-
-Run multiple matches and display aggregate results with charts.
-
-Design
-
-Make the UI look like a premium AI research/evaluation platform, not a gaming website or generic dashboard.
-
-Use:
-
-React + TypeScript
-
-Tailwind CSS
-
-Clean dark-first interface
-
-Generous whitespace
-
-Strong typography
-
-Subtle borders
-
-Minimal gradients
-
-Professional charts
-
-Smooth but restrained animations
-
-The Connect 4 board should be the visual centerpiece.
-
-Backend
-
-Use a secure backend/API layer for Groq requests. Persist:
-
-Agents
-
-Matches
-
-Games
-
-Moves
-
-Experiments
-
-ELO ratings
-
-Use a simple database suitable for deployment.
-
-Include:
-
-.env.example
-
-GROQ_API_KEY
-
-README with setup instructions
-
-Error handling for API failures, rate limits, invalid JSON, illegal moves, and unavailable models.
-
-Important
-
-Make the application fully functional, not a static mockup.
-
-Seed the dashboard with realistic demo match data so the UI looks impressive before API keys are configured, but clearly distinguish demo data from real results.
-
-The core product message should be:
-
-“An arena for evaluating how different LLM models and agent strategies make decisions in a deterministic competitive environment.”
-
-Build the complete application with clean, modular code and make every major page connected and functional.
-
-This project was built with [Lovable](https://lovable.dev).
-
-## Build with Lovable
-
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/a1f5680e-0bd8-4f2d-a2b4-84a0f75b731c).
-
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
-
-## Development
-
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+### Install and configure
 
 ```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
+npm ci
+cp .env.example .env
+```
+
+Fill in the Supabase project URL and publishable key in `.env`. Set the corresponding `VITE_` variables to the same values for the browser client. Add `GROQ_API_KEY` to enable live Groq agents.
+
+Apply the schema in [`supabase/migrations/`](./supabase/migrations/) to your Supabase project. With the Supabase CLI linked to your project, you can run:
+
+```sh
+npx supabase db push
+```
+
+Start the app:
+
+```sh
 npm run dev
 ```
+
+Open the local URL printed by Vite, usually `http://localhost:5173`.
+
+## Configuration
+
+The variable names and blank-value template are in [`.env.example`](./.env.example).
+
+| Variable | Required | Purpose |
+| --- | :---: | --- |
+| `SUPABASE_URL` | Yes | Supabase project URL used by the server. |
+| `SUPABASE_PUBLISHABLE_KEY` | Yes | Supabase key used by server-side data access and auth. |
+| `VITE_SUPABASE_URL` | Yes | Supabase URL exposed to the browser client; use the same project URL. |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Yes | Publishable key for the browser client. |
+| `GROQ_API_KEY` | Optional | Enables live requests to Groq models. |
+
+Never put a service-role or secret key in a `VITE_` variable. Do not commit `.env`; keep credentials server-side and use the blank example file as the template.
+
+## Useful commands
+
+| Command | Description |
+| --- | --- |
+| `npm run dev` | Start the development server. |
+| `npm run build` | Create a production build. |
+| `npm run preview` | Preview the production build locally. |
+| `npm run lint` | Run ESLint. |
+
+## Project map
+
+```text
+src/
+  components/arena/   Connect 4 board and arena UI
+  integrations/       Supabase clients and auth
+  lib/agents/         Groq and deterministic agents
+  lib/engine/         Search and move evaluation
+  routes/             Dashboard, arena, experiments, and replay pages
+supabase/
+  migrations/         Database schema
+```
+
+## Troubleshooting
+
+- **`TypeError: fetch failed`** — verify `SUPABASE_URL` is the project API URL, both URL variables point to the same live project, and the host resolves from your network.
+- **Live LLM move fails** — confirm `GROQ_API_KEY` is set and the selected model is available to your Groq account. Deterministic agents do not require a Groq key.
+- **Database tables are missing** — apply the migration in [`supabase/migrations/`](./supabase/migrations/) to the configured project.
