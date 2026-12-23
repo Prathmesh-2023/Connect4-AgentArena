@@ -8,7 +8,7 @@ import { agentsQuery } from "@/lib/arena.queries";
 import { recordMatch, requestMove } from "@/lib/arena.functions";
 import { Board } from "@/components/arena/Board";
 import { DemoTag, Field, LiveTag, PageHeader } from "@/components/arena/primitives";
-import { modelLabel, strategyLabel } from "@/lib/agents/types";
+import { isFallbackDecision, modelLabel, strategyLabel } from "@/lib/agents/types";
 import {
   EMPTY_BOARD,
   applyMove,
@@ -54,7 +54,8 @@ type LiveMove = {
   outputTokens: number;
   legal: boolean;
   decisionFactors: string[];
-  error?: string;
+  fallback?: boolean;
+  searchDepth?: number;
   bestMove: number;
   moveScore: number;
   blunder: boolean;
@@ -248,12 +249,13 @@ function ArenaPage() {
 
   const summary = (id: string) => {
     const own = moves.filter((m) => m.agentId === id);
-    const n = Math.max(1, own.length);
+    const measured = own.filter((m) => !isFallbackDecision(m));
+    const n = Math.max(1, measured.length);
     return {
       moves: own.length,
-      latency: Math.round(own.reduce((s, m) => s + m.latencyMs, 0) / n),
-      confidence: own.reduce((s, m) => s + m.confidence, 0) / n,
-      tokens: own.reduce((s, m) => s + m.inputTokens + m.outputTokens, 0),
+      latency: Math.round(measured.reduce((s, m) => s + m.latencyMs, 0) / n),
+      confidence: measured.reduce((s, m) => s + m.confidence, 0) / n,
+      tokens: measured.reduce((s, m) => s + m.inputTokens + m.outputTokens, 0),
       blunders: own.filter((m) => m.blunder).length,
       illegal: own.filter((m) => !m.legal).length,
     };
@@ -322,12 +324,7 @@ function ArenaPage() {
             <div className="flex gap-2">
               <button
                 onClick={start}
-                disabled={
-                  running ||
-                  !aId ||
-                  !bId ||
-                  (aId === HUMAN && bId === HUMAN)
-                }
+                disabled={running || !aId || !bId || (aId === HUMAN && bId === HUMAN)}
                 className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
               >
                 {finished && moves.length > 0 ? "Run again" : "Start match"}
@@ -345,12 +342,10 @@ function ArenaPage() {
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-sm">
                 <span className="h-3 w-3 rounded-full bg-p1" />
-                <span className="font-medium">{humanA ? "You" : agentA?.name ?? "Player 1"}</span>
+                <span className="font-medium">{humanA ? "You" : (agentA?.name ?? "Player 1")}</span>
                 <span className="text-muted-foreground">vs</span>
                 <span className="h-3 w-3 rounded-full bg-p2" />
-                <span className="font-medium">
-                  {humanB ? "You" : (agentB?.name ?? "Player 2")}
-                </span>
+                <span className="font-medium">{humanB ? "You" : (agentB?.name ?? "Player 2")}</span>
               </div>
               <div className="flex items-center gap-2 text-sm">
                 {running && !finished && (
@@ -358,8 +353,12 @@ function ArenaPage() {
                     {thinking ? "Thinking…" : "Turn:"}{" "}
                     <span className={turn === 1 ? "text-p1" : "text-p2"}>
                       {turn === 1
-                        ? (humanA ? "You" : agentA?.name ?? "P1")
-                        : (humanB ? "You" : agentB?.name ?? "P2")}
+                        ? humanA
+                          ? "You"
+                          : (agentA?.name ?? "P1")
+                        : humanB
+                          ? "You"
+                          : (agentB?.name ?? "P2")}
                     </span>
                   </span>
                 )}
@@ -367,7 +366,7 @@ function ArenaPage() {
                   <span className="font-medium">
                     {state.state === "draw"
                       ? "Draw"
-                      : `${state.player === 1 ? (humanA ? "You" : agentA?.name ?? "P1") : (humanB ? "You" : agentB?.name ?? "P2")} wins`}
+                      : `${state.player === 1 ? (humanA ? "You" : (agentA?.name ?? "P1")) : humanB ? "You" : (agentB?.name ?? "P2")} wins`}
                   </span>
                 )}
                 {saved && <LiveTag />}
@@ -379,7 +378,11 @@ function ArenaPage() {
               lastMoveIndex={lastIndex}
               winningCells={state.state === "won" ? state.cells : []}
               onColumnClick={humanMove}
-              interactiveFor={running && !finished && ((humanA && turn === 1) || (humanB && turn === 2)) ? turn : null}
+              interactiveFor={
+                running && !finished && ((humanA && turn === 1) || (humanB && turn === 2))
+                  ? turn
+                  : null
+              }
             />
 
             {error && (
@@ -389,8 +392,8 @@ function ArenaPage() {
             )}
             {(humanA || humanB) && (
               <p className="mt-4 text-xs text-muted-foreground">
-                Human-involved games are not recorded to the leaderboard — only agent-vs-agent matches update
-                ELO.
+                Human-involved games are not recorded to the leaderboard — only agent-vs-agent
+                matches update ELO.
               </p>
             )}
           </div>
@@ -454,47 +457,59 @@ function ArenaPage() {
             <span className="num text-xs text-muted-foreground">{moves.length} moves</span>
           </div>
           <ol className="flex-1 divide-y divide-border/60 overflow-y-auto">
-            {moves.map((m) => (
-              <li key={m.ply} className="animate-[var(--animate-rise)] px-4 py-3">
-                <div className="flex items-center justify-between gap-2 text-sm">
-                  <span className="flex items-center gap-2 truncate">
-                    <span
-                      className={cn(
-                        "h-2 w-2 shrink-0 rounded-full",
-                        m.ply % 2 === 0 ? "bg-p1" : "bg-p2",
-                      )}
-                    />
-                    <span className="truncate">{m.agentName}</span>
-                  </span>
-                  <span className="num text-xs text-muted-foreground">col {m.col}</span>
-                </div>
-                <div className="num mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                  <span>conf {m.legal ? m.confidence.toFixed(2) : "n/a"}</span>
-                  <span>{Math.round(m.latencyMs)} ms</span>
-                  <span>{m.inputTokens + m.outputTokens} tok</span>
-                  {m.blunder && (
-                    <span className="text-destructive">blunder (best {m.bestMove})</span>
-                  )}
-                  {!m.legal && (
-                    <span className="text-warning">
-                      {m.decisionFactors.includes("fallback move applied")
-                        ? "LLM failed · heuristic fallback used"
-                        : "illegal LLM move · repaired"}
+            {moves.map((m) => {
+              const agent = agents.find((candidate) => candidate.id === m.agentId);
+              const isFallback = isFallbackDecision(m);
+              const isMinimax = agent?.kind === "minimax";
+              const searchDepth =
+                m.searchDepth ??
+                m.decisionFactors
+                  .find((factor) => factor.startsWith("search depth"))
+                  ?.replace("search depth ", "") ??
+                "—";
+
+              return (
+                <li key={m.ply} className="animate-[var(--animate-rise)] px-4 py-3">
+                  <div className="flex items-center justify-between gap-2 text-sm">
+                    <span className="flex items-center gap-2 truncate">
+                      <span
+                        className={cn(
+                          "h-2 w-2 shrink-0 rounded-full",
+                          m.ply % 2 === 0 ? "bg-p1" : "bg-p2",
+                        )}
+                      />
+                      <span className="truncate">{m.agentName}</span>
                     </span>
+                    <span className="num text-xs text-muted-foreground">col {m.col}</span>
+                  </div>
+                  {isFallback ? (
+                    <p className="mt-1 text-xs text-muted-foreground">Heuristic fallback used</p>
+                  ) : isMinimax ? (
+                    <div className="num mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                      <span>conf {m.confidence.toFixed(2)}</span>
+                      <span>depth {searchDepth}</span>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="num mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                        <span>conf {m.confidence.toFixed(2)}</span>
+                        <span>{Math.round(m.latencyMs)} ms</span>
+                        <span>{m.inputTokens + m.outputTokens} tok</span>
+                        {m.blunder && <span className="text-destructive">blunder</span>}
+                      </div>
+                      {m.decisionFactors.length > 0 && (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {m.decisionFactors.join(" · ")}
+                        </p>
+                      )}
+                    </>
                   )}
-                </div>
-                {m.error && <p className="mt-1 text-xs text-warning">{m.error}</p>}
-                {m.decisionFactors.length > 0 && (
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {m.decisionFactors.join(" · ")}
-                  </p>
-                )}
-              </li>
-            ))}
+                </li>
+              );
+            })}
             {moves.length === 0 && (
               <li className="px-4 py-6 text-sm text-muted-foreground">
-                Start a match to stream each agent's reasoning, confidence, latency and token usage
-                here.
+                Start a match to see each decision here.
               </li>
             )}
           </ol>
