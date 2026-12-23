@@ -1,6 +1,6 @@
 // Secure server-only Groq access. GROQ_API_KEY never leaves the server.
 
-import { legalMoves, renderBoardForPrompt, type Board, type Player } from "@/lib/connect4";
+import { isLegal, legalMoves, renderBoardForPrompt, type Board, type Player } from "@/lib/connect4";
 import { tacticalHints } from "@/lib/engine/search";
 import {
   DEFAULT_GROQ_MODEL,
@@ -20,11 +20,14 @@ export class GroqError extends Error {
       | "missing_key"
       | "rate_limit"
       | "unavailable_model"
+      | "unauthorized"
+      | "forbidden"
+      | "not_found"
       | "invalid_request"
       | "invalid_json"
-      | "auth"
       | "network"
       | "unknown" = "unknown",
+    readonly latencyMs = 0,
   ) {
     super(message);
     this.name = "GroqError";
@@ -73,16 +76,13 @@ export function buildPrompt(board: Board, player: Player, strategy: string) {
 }
 
 type GroqResponse = {
-  choices?: Array<{ message?: { content?: string } }>;
+  choices?: Array<{ message?: { content?: string | null } }>;
   usage?: { prompt_tokens?: number; completion_tokens?: number };
-  error?: { message?: string; code?: string };
+  error?: { message?: string; code?: string; type?: string };
+  message?: string;
 };
 
-function extractJson(text: string): {
-  move: unknown;
-  confidence?: unknown;
-  decision_factors?: unknown;
-} {
+function extractJson(text: string, latencyMs: number): Record<string, unknown> {
   const fenced = text.replace(/```json/gi, "```").split("```");
   const candidates = [text, ...fenced];
   for (const candidate of candidates) {
@@ -90,12 +90,81 @@ function extractJson(text: string): {
     const end = candidate.lastIndexOf("}");
     if (start === -1 || end <= start) continue;
     try {
-      return JSON.parse(candidate.slice(start, end + 1));
+      const value: unknown = JSON.parse(candidate.slice(start, end + 1));
+      if (value && typeof value === "object" && !Array.isArray(value)) {
+        return value as Record<string, unknown>;
+      }
     } catch {
       continue;
     }
   }
-  throw new GroqError("Model did not return parseable JSON", undefined, "invalid_json");
+  throw new GroqError("Model did not return parseable JSON", undefined, "invalid_json", latencyMs);
+}
+
+type GroqChatRequest = {
+  model: string;
+  temperature: number;
+  max_completion_tokens: number;
+  response_format: { type: "json_object" };
+  reasoning_effort?: "none" | "medium";
+  reasoning_format?: "hidden";
+  include_reasoning?: false;
+  messages: Array<{ role: "system" | "user"; content: string }>;
+};
+
+/** Build only model parameters supported by the selected Groq model. */
+export function buildGroqChatRequest(
+  model: string,
+  temperature: number,
+  system: string,
+  user: string,
+): GroqChatRequest {
+  const shared = {
+    model,
+    temperature,
+    max_completion_tokens: 300,
+    response_format: { type: "json_object" as const },
+    messages: [
+      { role: "system" as const, content: system },
+      { role: "user" as const, content: user },
+    ],
+  };
+
+  if (model === "qwen/qwen3.8-27b") {
+    return { ...shared, reasoning_effort: "none", reasoning_format: "hidden" };
+  }
+
+  if (model.startsWith("openai/gpt-oss")) {
+    return { ...shared, reasoning_effort: "medium", include_reasoning: false };
+  }
+
+  return shared;
+}
+
+function classifyHttpError(status: number): GroqError["kind"] {
+  switch (status) {
+    case 400:
+      return "invalid_request";
+    case 401:
+      return "unauthorized";
+    case 403:
+      return "forbidden";
+    case 404:
+      return "not_found";
+    case 429:
+      return "rate_limit";
+    default:
+      return "unknown";
+  }
+}
+
+function parseGroqResponse(rawBody: string): GroqResponse | undefined {
+  try {
+    const value: unknown = JSON.parse(rawBody);
+    return value && typeof value === "object" ? (value as GroqResponse) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function callGroqAgent(
@@ -120,9 +189,7 @@ export async function callGroqAgent(
       "unavailable_model",
     );
   }
-    
-  const usesQwenThinkingControls = model === "qwen/qwen3.8-27b";
-  const usesGptOss = model.startsWith("openai/gpt-oss");
+
   const { system, user } = buildPrompt(board, player, agent.strategy);
   const started = Date.now();
 
@@ -135,80 +202,92 @@ export async function callGroqAgent(
       method: "POST",
       signal: controller.signal,
       headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({
-      model,
-      temperature: agent.temperature,
-      max_tokens: 300,
-      response_format: { type: "json_object" },
-
-      ...(usesQwenThinkingControls
-        ? {
-            reasoning_effort: "none",
-            reasoning_format: "hidden",
-          }
-        : usesGptOss
-          ? {
-              reasoning_effort: "medium",
-              include_reasoning: false,
-            }
-          : {}),
-
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: user },
-      ],
-    }),
+      body: JSON.stringify(buildGroqChatRequest(model, agent.temperature, system, user)),
     }).finally(() => clearTimeout(timeout));
   } catch (cause) {
+    const latencyMs = Date.now() - started;
     if (cause instanceof Error && cause.name === "AbortError") {
       throw new GroqError(
         "Groq request timed out after 20s. Try a smaller model or retry.",
         undefined,
         "network",
+        latencyMs,
       );
     }
-    throw new GroqError(`Network error contacting Groq: ${String(cause)}`, undefined, "network");
+    throw new GroqError(
+      `Network error contacting Groq: ${String(cause)}`,
+      undefined,
+      "network",
+      latencyMs,
+    );
   }
 
   const latencyMs = Date.now() - started;
-  const payload = (await response.json().catch(() => ({}))) as GroqResponse;
+  const rawBody = await response.text();
+  const payload = parseGroqResponse(rawBody);
 
   if (!response.ok) {
+    const kind = classifyHttpError(response.status);
     const message =
-    payload.error?.message ??
-    `Groq request failed (${response.status})`;
+      payload?.error?.message ??
+      payload?.message ??
+      (rawBody.trim() || `Groq request failed (${response.status})`);
 
-  console.error("[Groq API Error]", {
-    model,
-    status: response.status,
-    message,
-  });
+    console.error("[Groq API Error]", {
+      model,
+      status: response.status,
+      kind,
+      code: payload?.error?.code,
+      type: payload?.error?.type,
+      message,
+    });
 
-    if (response.status === 429) throw new GroqError(message, 429, "rate_limit");
-    if (response.status === 401 || response.status === 403)
-      throw new GroqError(message, response.status, "auth");
-    if (response.status === 404)
-      throw new GroqError(message, 404, "unavailable_model");
-    if (response.status === 400)
-      throw new GroqError(message, 400, "invalid_request");
-    throw new GroqError(message, response.status, "unknown");
+    throw new GroqError(message, response.status, kind, latencyMs);
   }
 
-  const content = payload.choices?.[0]?.message?.content ?? "";
-  const parsed = extractJson(content);
-  const rawMove = Number(parsed.move);
-  const confidence = Number(parsed.confidence);
-  const factors = Array.isArray(parsed.decision_factors)
-    ? parsed.decision_factors.filter((f): f is string => typeof f === "string").slice(0, 3)
-    : [];
+  const content = payload?.choices?.[0]?.message?.content ?? "";
+  const parsed = extractJson(content, latencyMs);
+  const rawMove =
+    typeof parsed["move"] === "number"
+      ? parsed["move"]
+      : typeof parsed["move"] === "string" && /^\d+$/.test(parsed["move"])
+        ? Number(parsed["move"])
+        : Number.NaN;
+  const col = Number.isInteger(rawMove) ? rawMove : -1;
+  if (!Number.isInteger(rawMove)) {
+    throw new GroqError(
+      "Model JSON did not contain an integer move",
+      undefined,
+      "invalid_json",
+      latencyMs,
+    );
+  }
+
+  const confidence =
+    typeof parsed["confidence"] === "number"
+      ? parsed["confidence"]
+      : typeof parsed["confidence"] === "string" && parsed["confidence"].trim() !== ""
+        ? Number(parsed["confidence"])
+        : Number.NaN;
+  const rawFactors = parsed["decision_factors"];
+  const factorValues = Array.isArray(rawFactors)
+    ? rawFactors
+    : typeof rawFactors === "string"
+      ? rawFactors.split(/[,;\n]/)
+      : [];
+  const factors = factorValues
+    .filter((factor): factor is string => typeof factor === "string")
+    .map((factor) => factor.trim())
+    .filter(Boolean)
+    .slice(0, 3);
 
   return {
-    col: Number.isFinite(rawMove) ? Math.trunc(rawMove) : -1,
+    col,
     confidence: Number.isFinite(confidence) ? Math.max(0, Math.min(1, confidence)) : 0.5,
     decisionFactors: factors.map((f) => f.slice(0, 60)),
     latencyMs,
-    inputTokens: payload.usage?.prompt_tokens ?? 0,
-    outputTokens: payload.usage?.completion_tokens ?? 0,
-    legal: true,
+    inputTokens: payload?.usage?.prompt_tokens ?? 0,
+    outputTokens: payload?.usage?.completion_tokens ?? 0,
+    legal: isLegal(board, col),
   };
 }
