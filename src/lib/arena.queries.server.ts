@@ -2,7 +2,12 @@
 
 import type { Board, Player } from "@/lib/connect4";
 import { decide } from "@/lib/agents/decide.server";
-import { DEFAULT_GROQ_MODEL, isSupportedGroqModel, type AgentConfig } from "@/lib/agents/types";
+import {
+  DEFAULT_GROQ_MODEL,
+  isFallbackDecision,
+  isSupportedGroqModel,
+  type AgentConfig,
+} from "@/lib/agents/types";
 import {
   evaluateDecision,
   expectedScore,
@@ -359,14 +364,19 @@ export async function executeExperiment(input: {
   const movesFor = (id: string) => allMoves.filter((m) => m.agentId === id);
   const summarise = (id: string) => {
     const ms = movesFor(id);
+    const measured = ms.filter((m) => !isFallbackDecision(m));
     const n = Math.max(1, ms.length);
     return {
       moves: ms.length,
-      avgLatency: Math.round(ms.reduce((s, m) => s + m.latencyMs, 0) / n),
-      avgConfidence: Number((ms.reduce((s, m) => s + m.confidence, 0) / n).toFixed(3)),
+      avgLatency: Math.round(
+        measured.reduce((s, m) => s + m.latencyMs, 0) / Math.max(1, measured.length),
+      ),
+      avgConfidence: Number(
+        (measured.reduce((s, m) => s + m.confidence, 0) / Math.max(1, measured.length)).toFixed(3),
+      ),
       moveQuality: Number((ms.reduce((s, m) => s + m.moveScore, 0) / n).toFixed(3)),
       blunders: ms.filter((m) => m.blunder).length,
-      tokens: ms.reduce((s, m) => s + m.inputTokens + m.outputTokens, 0),
+      tokens: measured.reduce((s, m) => s + m.inputTokens + m.outputTokens, 0),
       illegal: ms.filter((m) => !m.legal).length,
     };
   };
@@ -398,6 +408,7 @@ type MoveRow = {
   legal: boolean;
   input_tokens: number;
   output_tokens: number;
+  decision_factors: unknown;
 };
 
 async function agentStats(agents: AgentRow[]): Promise<AgentStats[]> {
@@ -405,13 +416,19 @@ async function agentStats(agents: AgentRow[]): Promise<AgentStats[]> {
   const { data, error } = await supabase
     .from("moves")
     .select(
-      "agent_id, latency_ms, confidence, move_score, blunder, legal, input_tokens, output_tokens",
+      "agent_id, latency_ms, confidence, move_score, blunder, legal, input_tokens, output_tokens, decision_factors",
     );
   if (error) throw new Error(error.message);
   const rows = (data ?? []) as MoveRow[];
 
   return agents.map((agent) => {
     const ms = rows.filter((r) => r.agent_id === agent.id);
+    const measured = ms.filter((r) => {
+      const decisionFactors = Array.isArray(r.decision_factors)
+        ? r.decision_factors.filter((factor): factor is string => typeof factor === "string")
+        : [];
+      return !isFallbackDecision({ decisionFactors });
+    });
     const n = Math.max(1, ms.length);
     const games = agent.wins + agent.losses + agent.draws;
     return {
@@ -424,10 +441,16 @@ async function agentStats(agents: AgentRow[]): Promise<AgentStats[]> {
       blunderRate: ms.length
         ? Number(((ms.filter((r) => r.blunder).length / ms.length) * 100).toFixed(1))
         : 0,
-      avgLatency: Math.round(ms.reduce((s, r) => s + (r.latency_ms ?? 0), 0) / n),
-      avgConfidence: Number((ms.reduce((s, r) => s + Number(r.confidence ?? 0), 0) / n).toFixed(2)),
+      avgLatency: Math.round(
+        measured.reduce((s, r) => s + (r.latency_ms ?? 0), 0) / Math.max(1, measured.length),
+      ),
+      avgConfidence: Number(
+        (
+          measured.reduce((s, r) => s + Number(r.confidence ?? 0), 0) / Math.max(1, measured.length)
+        ).toFixed(2),
+      ),
       moveQuality: Number((ms.reduce((s, r) => s + Number(r.move_score ?? 0), 0) / n).toFixed(3)),
-      tokens: ms.reduce((s, r) => s + r.input_tokens + r.output_tokens, 0),
+      tokens: measured.reduce((s, r) => s + r.input_tokens + r.output_tokens, 0),
       illegalMoves: ms.filter((r) => !r.legal).length,
     };
   });
