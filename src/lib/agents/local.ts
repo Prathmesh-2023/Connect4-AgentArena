@@ -38,6 +38,7 @@ export function minimaxDecision(board: Board, player: Player, depth: number): Ag
     inputTokens: 0,
     outputTokens: 0,
     legal: true,
+    searchDepth: depth,
   };
 }
 
