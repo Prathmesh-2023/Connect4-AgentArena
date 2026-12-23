@@ -54,6 +54,7 @@ type LiveMove = {
   outputTokens: number;
   legal: boolean;
   decisionFactors: string[];
+  error?: string;
   bestMove: number;
   moveScore: number;
   blunder: boolean;
@@ -468,14 +469,21 @@ function ArenaPage() {
                   <span className="num text-xs text-muted-foreground">col {m.col}</span>
                 </div>
                 <div className="num mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                  <span>conf {m.confidence.toFixed(2)}</span>
+                  <span>conf {m.legal ? m.confidence.toFixed(2) : "n/a"}</span>
                   <span>{Math.round(m.latencyMs)} ms</span>
                   <span>{m.inputTokens + m.outputTokens} tok</span>
                   {m.blunder && (
                     <span className="text-destructive">blunder (best {m.bestMove})</span>
                   )}
-                  {!m.legal && <span className="text-warning">illegal → repaired</span>}
+                  {!m.legal && (
+                    <span className="text-warning">
+                      {m.decisionFactors.includes("fallback move applied")
+                        ? "LLM failed · heuristic fallback used"
+                        : "illegal LLM move · repaired"}
+                    </span>
+                  )}
                 </div>
+                {m.error && <p className="mt-1 text-xs text-warning">{m.error}</p>}
                 {m.decisionFactors.length > 0 && (
                   <p className="mt-1 text-xs text-muted-foreground">
                     {m.decisionFactors.join(" · ")}
