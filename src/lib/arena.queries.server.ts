@@ -2,13 +2,7 @@
 
 import type { Board, Player } from "@/lib/connect4";
 import { decide } from "@/lib/agents/decide.server";
-import {
-  DEFAULT_GROQ_MODEL,
-  LEGACY_DEMO_AGENT_NAME_PATTERN,
-  isSupportedGroqModel,
-  modelLabel,
-  type AgentConfig,
-} from "@/lib/agents/types";
+import { DEFAULT_GROQ_MODEL, isSupportedGroqModel, type AgentConfig } from "@/lib/agents/types";
 import {
   evaluateDecision,
   expectedScore,
@@ -76,8 +70,6 @@ async function ensureMinimaxBaseline() {
 }
 
 function normalizeAgentRow(row: AgentRow): AgentRow {
-  const legacyName = !!row.name && LEGACY_DEMO_AGENT_NAME_PATTERN.test(row.name);
-
   // Migrate the retired Qwen ID to its supported successor.
   const modelMigrations: Record<string, string> = {
     "qwen/qwen3.6-27b": DEFAULT_GROQ_MODEL,
@@ -87,20 +79,13 @@ function normalizeAgentRow(row: AgentRow): AgentRow {
 
   if (row.kind === "llm") {
     normalizedModel = normalizedModel
-      ? modelMigrations[normalizedModel] ?? normalizedModel
+      ? (modelMigrations[normalizedModel] ?? normalizedModel)
       : DEFAULT_GROQ_MODEL;
   }
 
-  const migratedQwen =
-    row.kind === "llm" &&
-    row.model === "qwen/qwen3.6-27b";
+  const migratedQwen = row.kind === "llm" && row.model === "qwen/qwen3.6-27b";
 
-  const sanitizedName =
-    migratedQwen && row.name === "Qwen 3.6 27B"
-      ? "Qwen 3.8 27B"
-      : legacyName && normalizedModel
-        ? modelLabel(normalizedModel)
-        : row.name;
+  const sanitizedName = migratedQwen && row.name === "Qwen 3.6 27B" ? "Qwen 3.8 27B" : row.name;
 
   return {
     ...row,
@@ -139,9 +124,7 @@ export async function fetchAgents(): Promise<AgentRow[]> {
 
   if (error) throw new Error(error.message);
 
-  return (data ?? [])
-    .map(normalizeAgentRow)
-    .filter(shouldIncludeAgent) as AgentRow[];
+  return (data ?? []).map(normalizeAgentRow).filter(shouldIncludeAgent) as AgentRow[];
 }
 
 export async function insertAgent(input: {
