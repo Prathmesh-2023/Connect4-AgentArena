@@ -1,14 +1,12 @@
 import type { Board, Player } from "@/lib/connect4";
 
 export const GROQ_MODELS = [
-  { id: "qwen/qwen3.6-27b", label: "Qwen 3.6 27B" },
+  { id: "qwen/qwen3.8-27b", label: "Qwen 3.8 27B" },
   { id: "openai/gpt-oss-120b", label: "OpenAI GPT-OSS 120B" },
   { id: "openai/gpt-oss-20b", label: "OpenAI GPT-OSS 20B" },
-  { id: "groq/compound", label: "Groq Compound" },
-  { id: "groq/compound-mini", label: "Groq Compound Mini" },
 ] as const;
 
-export const DEFAULT_GROQ_MODEL = GROQ_MODELS[0].id;
+export const DEFAULT_GROQ_MODEL = "qwen/qwen3.8-27b";
 
 export const LEGACY_DEMO_AGENT_NAME_PATTERN =
   /vector-20b|llama-8b|llama-70b|atlas-120b|minimax reference|random control|heuristic baseline|sentinel|blitz|balanced/i;

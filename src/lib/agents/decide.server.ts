@@ -26,7 +26,10 @@ export async function decide(
       return {
         ...fallback,
         legal: false,
-        decisionFactors: ["model unavailable", "fallback move applied"],
+        decisionFactors: [
+          `Groq error: ${error.kind}`,
+          "fallback move applied",
+        ],
         error: error.message,
       };
     }

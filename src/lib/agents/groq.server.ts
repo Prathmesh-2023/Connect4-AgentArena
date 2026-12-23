@@ -51,7 +51,7 @@ export function buildPrompt(board: Board, player: Player, strategy: string) {
     `Playing style: ${STRATEGY_PROMPTS[strategy] ?? STRATEGY_PROMPTS["balanced"]}`,
     "You are 'Y', the opponent is 'O'. Row 0 is the top row; pieces fall to the lowest empty row.",
     "Reply with JSON ONLY, no prose, no explanation of your reasoning process:",
-    '{"move": <int 0-6>, "confidence": <0..1>, "decision_factors": ["short phrase", "short phrase"]}',
+    '{"move": 3, "confidence": 0.9, "decision_factors": ["controls center"]}',
     "decision_factors must be at most 3 short public-facing phrases (max 6 words each). Never include private reasoning.",
   ].join("\n");
 
@@ -120,7 +120,7 @@ export async function callGroqAgent(
     );
   }
 
-  const usesQwenThinkingControls = model === "qwen/qwen3.6-27b";
+  const usesQwenThinkingControls = model === "qwen/qwen3.8-27b";
   const { system, user } = buildPrompt(board, player, agent.strategy);
   const started = Date.now();
 
@@ -163,7 +163,16 @@ export async function callGroqAgent(
   const payload = (await response.json().catch(() => ({}))) as GroqResponse;
 
   if (!response.ok) {
-    const message = payload.error?.message ?? `Groq request failed (${response.status})`;
+    const message =
+    payload.error?.message ??
+    `Groq request failed (${response.status})`;
+
+  console.error("[Groq API Error]", {
+    model,
+    status: response.status,
+    message,
+  });
+
     if (response.status === 429) throw new GroqError(message, 429, "rate_limit");
     if (response.status === 401 || response.status === 403)
       throw new GroqError(message, response.status, "auth");
