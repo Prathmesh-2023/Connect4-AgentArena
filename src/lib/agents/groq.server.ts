@@ -138,9 +138,18 @@ export async function callGroqAgent(
         temperature: agent.temperature,
         max_tokens: 300,
         response_format: { type: "json_object" },
+
         ...(usesQwenThinkingControls
-          ? { reasoning_effort: "none", reasoning_format: "hidden" }
-          : {}),
+          ? {
+              reasoning_effort: "none",
+              reasoning_format: "hidden",
+            }
+          : model.startsWith("openai/gpt-oss")
+            ? {
+                reasoning_effort: "medium",
+                reasoning_format: "hidden",
+              }
+            : {}),
 
         messages: [
           { role: "system", content: system },
