@@ -8,9 +8,6 @@ export const GROQ_MODELS = [
 
 export const DEFAULT_GROQ_MODEL = "qwen/qwen3.8-27b";
 
-export const LEGACY_DEMO_AGENT_NAME_PATTERN =
-  /vector-20b|llama-8b|llama-70b|atlas-120b|minimax reference|random control|heuristic baseline|sentinel|blitz|balanced/i;
-
 export function isSupportedGroqModel(model: string | null | undefined): boolean {
   return !!model && GROQ_MODELS.some((candidate) => candidate.id === model);
 }
@@ -47,7 +44,7 @@ export type AgentDecision = {
   inputTokens: number;
   outputTokens: number;
   legal: boolean;
-  /** Set when the raw proposal was illegal/unparseable and the arena repaired it. */
+  /** Explains why an LLM proposal was repaired or replaced by a fallback. */
   error?: string;
 };
 
