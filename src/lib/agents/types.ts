@@ -44,9 +44,15 @@ export type AgentDecision = {
   inputTokens: number;
   outputTokens: number;
   legal: boolean;
-  /** Explains why an LLM proposal was repaired or replaced by a fallback. */
-  error?: string;
+  /** True when the move was selected locally because an LLM decision failed. */
+  fallback?: boolean;
+  /** Search depth used by a minimax decision. */
+  searchDepth?: number;
 };
+
+export function isFallbackDecision(decision: Pick<AgentDecision, "fallback" | "decisionFactors">) {
+  return decision.fallback === true || decision.decisionFactors.includes("fallback move applied");
+}
 
 export type DecideArgs = {
   agent: AgentConfig;
