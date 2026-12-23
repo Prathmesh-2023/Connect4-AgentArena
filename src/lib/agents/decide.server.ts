@@ -20,32 +20,59 @@ export async function decide(
     decision = await callGroqAgent(agent, board, player);
   } catch (error) {
     if (error instanceof GroqError) {
-      // A provider outage, unavailable model, or malformed response must not
-      // freeze a live game. Record the failure and keep the game authoritative.
+      console.error("[Agent decision fallback]", {
+        agentId: agent.id,
+        model: agent.model,
+        kind: error.kind,
+        status: error.status,
+        message: error.message,
+        latencyMs: error.latencyMs,
+      });
       const fallback = heuristicDecision(board, player);
+      if (!isLegal(board, fallback.col)) {
+        const legal = legalMoves(board);
+        throw new Error(
+          `Heuristic fallback produced no legal move; available columns: ${legal.join(", ")}`,
+        );
+      }
       return {
         ...fallback,
         confidence: 0,
-        latencyMs: error.latencyMs,
-        legal: false,
-        decisionFactors: [
-          `Groq error: ${error.kind}${error.status ? ` (HTTP ${error.status})` : ""}`,
-          "fallback move applied",
-        ],
-        error: error.message,
+        latencyMs: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        legal: true,
+        fallback: true,
+        decisionFactors: ["fallback move applied"],
       };
     }
     throw error;
   }
 
   if (!isLegal(board, decision.col)) {
+    console.error("[Agent decision fallback]", {
+      agentId: agent.id,
+      model: agent.model,
+      kind: "illegal_move",
+      proposedColumn: decision.col,
+      legalColumns: legalMoves(board),
+    });
     const repaired = heuristicDecision(board, player);
+    if (!isLegal(board, repaired.col)) {
+      throw new Error(
+        `Heuristic fallback produced no legal move; available columns: ${legalMoves(board).join(", ")}`,
+      );
+    }
     return {
       ...decision,
       col: repaired.col,
-      legal: false,
-      decisionFactors: ["illegal column proposed", "legal fallback applied"],
-      error: `Model proposed illegal column ${decision.col}; legal columns are ${legalMoves(board).join(", ")}`,
+      confidence: 0,
+      latencyMs: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      legal: true,
+      fallback: true,
+      decisionFactors: ["fallback move applied"],
     };
   }
 
