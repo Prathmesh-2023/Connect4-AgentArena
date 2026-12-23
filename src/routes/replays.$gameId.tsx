@@ -147,20 +147,41 @@ function ReplayPage() {
                 <span className="num text-muted-foreground">played column {current.col}</span>
               </div>
               <dl className="grid grid-cols-2 gap-3">
-                <Metric label="Confidence" value={current.confidence.toFixed(2)} />
+                <Metric
+                  label="Confidence"
+                  value={current.legal ? current.confidence.toFixed(2) : "n/a"}
+                />
                 <Metric label="Latency" value={`${current.latencyMs} ms`} />
                 <Metric label="Tokens" value={current.inputTokens + current.outputTokens} />
                 <Metric label="Move score" value={current.moveScore.toFixed(2)} />
                 <Metric label="Best move" value={`col ${current.bestMove}`} />
                 <Metric
                   label="Verdict"
-                  value={current.blunder ? "Blunder" : current.col === current.bestMove ? "Optimal" : "Sound"}
-                  tone={current.blunder ? "bad" : current.col === current.bestMove ? "good" : "default"}
+                  value={
+                    current.decisionFactors.includes("fallback move applied")
+                      ? "Fallback"
+                      : !current.legal
+                        ? "Repaired"
+                        : current.blunder
+                          ? "Blunder"
+                          : current.col === current.bestMove
+                            ? "Optimal"
+                            : "Sound"
+                  }
+                  tone={
+                    current.legal && current.blunder
+                      ? "bad"
+                      : current.legal && current.col === current.bestMove
+                        ? "good"
+                        : "default"
+                  }
                 />
               </dl>
               {!current.legal && (
                 <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
-                  The agent proposed an illegal column; the arena repaired it to a legal move.
+                  {current.decisionFactors.includes("fallback move applied")
+                    ? "The Groq request failed. A heuristic fallback selected this legal move."
+                    : "The model proposed an illegal column; the arena repaired it to a legal move."}
                 </p>
               )}
               {current.decisionFactors.length > 0 && (
