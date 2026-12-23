@@ -11,6 +11,10 @@ import {
 } from "./types";
 
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
+const MAX_RATE_LIMIT_RETRIES = 2;
+const RETRY_BASE_DELAY_MS = 500;
+const MAX_RETRY_DELAY_MS = 4_000;
+const REQUEST_TIMEOUT_MS = 20_000;
 
 export class GroqError extends Error {
   constructor(
@@ -108,7 +112,6 @@ type GroqChatRequest = {
   response_format: { type: "json_object" };
   reasoning_effort?: "none" | "medium";
   reasoning_format?: "hidden";
-  include_reasoning?: false;
   messages: Array<{ role: "system" | "user"; content: string }>;
 };
 
@@ -135,7 +138,7 @@ export function buildGroqChatRequest(
   }
 
   if (model.startsWith("openai/gpt-oss")) {
-    return { ...shared, reasoning_effort: "medium", include_reasoning: false };
+    return { ...shared, reasoning_effort: "medium", reasoning_format: "hidden" };
   }
 
   return shared;
@@ -167,6 +170,20 @@ function parseGroqResponse(rawBody: string): GroqResponse | undefined {
   }
 }
 
+function retryDelayMs(response: Response, retryNumber: number): number {
+  const retryAfter = response.headers.get("retry-after");
+  const retryAfterSeconds = retryAfter ? Number(retryAfter) : Number.NaN;
+  const exponentialDelay = RETRY_BASE_DELAY_MS * 2 ** retryNumber;
+  const requestedDelay = Number.isFinite(retryAfterSeconds)
+    ? retryAfterSeconds * 1_000
+    : exponentialDelay;
+  return Math.min(MAX_RETRY_DELAY_MS, Math.max(exponentialDelay, requestedDelay));
+}
+
+function sleep(ms: number) {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms));
+}
+
 export async function callGroqAgent(
   agent: AgentConfig,
   board: Board,
@@ -193,40 +210,44 @@ export async function callGroqAgent(
   const { system, user } = buildPrompt(board, player, agent.strategy);
   const started = Date.now();
 
-  let response: Response;
-  try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 20000);
+  const requestBody = JSON.stringify(buildGroqChatRequest(model, agent.temperature, system, user));
+  let payload: GroqResponse | undefined;
+  let response: Response | undefined;
 
-    response = await fetch(GROQ_URL, {
-      method: "POST",
-      signal: controller.signal,
-      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify(buildGroqChatRequest(model, agent.temperature, system, user)),
-    }).finally(() => clearTimeout(timeout));
-  } catch (cause) {
-    const latencyMs = Date.now() - started;
-    if (cause instanceof Error && cause.name === "AbortError") {
+  for (let retryNumber = 0; retryNumber <= MAX_RATE_LIMIT_RETRIES; retryNumber++) {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+      response = await fetch(GROQ_URL, {
+        method: "POST",
+        signal: controller.signal,
+        headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+        body: requestBody,
+      }).finally(() => clearTimeout(timeout));
+    } catch (cause) {
+      const latencyMs = Date.now() - started;
+      if (cause instanceof Error && cause.name === "AbortError") {
+        throw new GroqError(
+          `Groq request timed out after ${REQUEST_TIMEOUT_MS / 1_000}s.`,
+          undefined,
+          "network",
+          latencyMs,
+        );
+      }
       throw new GroqError(
-        "Groq request timed out after 20s. Try a smaller model or retry.",
+        `Network error contacting Groq: ${String(cause)}`,
         undefined,
         "network",
         latencyMs,
       );
     }
-    throw new GroqError(
-      `Network error contacting Groq: ${String(cause)}`,
-      undefined,
-      "network",
-      latencyMs,
-    );
-  }
 
-  const latencyMs = Date.now() - started;
-  const rawBody = await response.text();
-  const payload = parseGroqResponse(rawBody);
+    const rawBody = await response.text();
+    payload = parseGroqResponse(rawBody);
 
-  if (!response.ok) {
+    if (response.ok) break;
+
     const kind = classifyHttpError(response.status);
     const message =
       payload?.error?.message ??
@@ -237,13 +258,32 @@ export async function callGroqAgent(
       model,
       status: response.status,
       kind,
+      attempt: retryNumber + 1,
       code: payload?.error?.code,
       type: payload?.error?.type,
       message,
+      retryAfter: response.headers.get("retry-after"),
     });
 
-    throw new GroqError(message, response.status, kind, latencyMs);
+    if (response.status !== 429 || retryNumber === MAX_RATE_LIMIT_RETRIES) {
+      throw new GroqError(message, response.status, kind, Date.now() - started);
+    }
+
+    const delay = retryDelayMs(response, retryNumber);
+    console.warn("[Groq rate limit] retrying", { model, delayMs: delay });
+    await sleep(delay);
   }
+
+  if (!response || !response.ok) {
+    throw new GroqError(
+      "Groq request failed after retries.",
+      response?.status,
+      "unknown",
+      Date.now() - started,
+    );
+  }
+
+  const latencyMs = Date.now() - started;
 
   const content = payload?.choices?.[0]?.message?.content ?? "";
   const parsed = extractJson(content, latencyMs);
