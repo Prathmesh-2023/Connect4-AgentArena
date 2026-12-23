@@ -25,9 +25,11 @@ export async function decide(
       const fallback = heuristicDecision(board, player);
       return {
         ...fallback,
+        confidence: 0,
+        latencyMs: error.latencyMs,
         legal: false,
         decisionFactors: [
-          `Groq error: ${error.kind}`,
+          `Groq error: ${error.kind}${error.status ? ` (HTTP ${error.status})` : ""}`,
           "fallback move applied",
         ],
         error: error.message,
