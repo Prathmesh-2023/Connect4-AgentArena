@@ -117,7 +117,9 @@ export async function fetchAgents(): Promise<AgentRow[]> {
     .select("*")
     .order("elo", { ascending: false });
   if (error) throw new Error(error.message);
-  return (data ?? []).map(normalizeAgentRow).filter(shouldIncludeAgent) as AgentRow[];
+  return (data ?? [])
+  .filter(shouldIncludeAgent)
+  .map(normalizeAgentRow) as AgentRow[];
 }
 
 export async function insertAgent(input: {
