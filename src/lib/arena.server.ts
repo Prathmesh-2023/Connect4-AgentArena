@@ -1,14 +1,7 @@
 // Server-only arena orchestration: persistence, ELO and full-game simulation.
 
 import { createClient } from "@supabase/supabase-js";
-import {
-  EMPTY_BOARD,
-  applyMove,
-  moveCount,
-  status,
-  type Board,
-  type Player,
-} from "@/lib/connect4";
+import { EMPTY_BOARD, applyMove, moveCount, status, type Board, type Player } from "@/lib/connect4";
 import { assessMove } from "@/lib/engine/search";
 import { decide } from "@/lib/agents/decide.server";
 import type { AgentConfig, AgentDecision } from "@/lib/agents/types";
@@ -27,7 +20,8 @@ export type MoveRecord = {
   bestMove: number;
   moveScore: number;
   blunder: boolean;
-  error?: string;
+  fallback?: boolean;
+  searchDepth?: number;
 };
 
 export function supabaseServer() {
@@ -93,7 +87,8 @@ export function evaluateDecision(
     bestMove: quality.bestMove,
     moveScore: quality.quality,
     blunder: quality.blunder,
-    ...(decision.error ? { error: decision.error } : {}),
+    ...(decision.fallback ? { fallback: true } : {}),
+    ...(decision.searchDepth ? { searchDepth: decision.searchDepth } : {}),
   };
 }
 
