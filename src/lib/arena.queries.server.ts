@@ -91,10 +91,16 @@ function normalizeAgentRow(row: AgentRow): AgentRow {
       : DEFAULT_GROQ_MODEL;
   }
 
+  const migratedQwen =
+    row.kind === "llm" &&
+    row.model === "qwen/qwen3.6-27b";
+
   const sanitizedName =
-    legacyName && normalizedModel
-      ? modelLabel(normalizedModel)
-      : row.name;
+    migratedQwen && row.name === "Qwen 3.6 27B"
+      ? "Qwen 3.8 27B"
+      : legacyName && normalizedModel
+        ? modelLabel(normalizedModel)
+        : row.name;
 
   return {
     ...row,

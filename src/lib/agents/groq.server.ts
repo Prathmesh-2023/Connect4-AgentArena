@@ -20,6 +20,7 @@ export class GroqError extends Error {
       | "missing_key"
       | "rate_limit"
       | "unavailable_model"
+      | "invalid_request"
       | "invalid_json"
       | "auth"
       | "network"
@@ -119,8 +120,9 @@ export async function callGroqAgent(
       "unavailable_model",
     );
   }
-
+    
   const usesQwenThinkingControls = model === "qwen/qwen3.8-27b";
+  const usesGptOss = model.startsWith("openai/gpt-oss");
   const { system, user } = buildPrompt(board, player, agent.strategy);
   const started = Date.now();
 
@@ -134,28 +136,28 @@ export async function callGroqAgent(
       signal: controller.signal,
       headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({
-        model,
-        temperature: agent.temperature,
-        max_tokens: 300,
-        response_format: { type: "json_object" },
+      model,
+      temperature: agent.temperature,
+      max_tokens: 300,
+      response_format: { type: "json_object" },
 
-        ...(usesQwenThinkingControls
+      ...(usesQwenThinkingControls
+        ? {
+            reasoning_effort: "none",
+            reasoning_format: "hidden",
+          }
+        : usesGptOss
           ? {
-              reasoning_effort: "none",
-              reasoning_format: "hidden",
+              reasoning_effort: "medium",
+              include_reasoning: false,
             }
-          : model.startsWith("openai/gpt-oss")
-            ? {
-                reasoning_effort: "medium",
-                reasoning_format: "hidden",
-              }
-            : {}),
+          : {}),
 
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: user },
-        ],
-      }),
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: user },
+      ],
+    }),
     }).finally(() => clearTimeout(timeout));
   } catch (cause) {
     if (cause instanceof Error && cause.name === "AbortError") {
@@ -185,8 +187,10 @@ export async function callGroqAgent(
     if (response.status === 429) throw new GroqError(message, 429, "rate_limit");
     if (response.status === 401 || response.status === 403)
       throw new GroqError(message, response.status, "auth");
-    if (response.status === 404 || response.status === 400)
-      throw new GroqError(message, response.status, "unavailable_model");
+    if (response.status === 404)
+      throw new GroqError(message, 404, "unavailable_model");
+    if (response.status === 400)
+      throw new GroqError(message, 400, "invalid_request");
     throw new GroqError(message, response.status, "unknown");
   }
 
