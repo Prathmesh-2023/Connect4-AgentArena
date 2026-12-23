@@ -77,16 +77,28 @@ async function ensureMinimaxBaseline() {
 
 function normalizeAgentRow(row: AgentRow): AgentRow {
   const legacyName = !!row.name && LEGACY_DEMO_AGENT_NAME_PATTERN.test(row.name);
-  const sanitizedModel =
-    row.kind === "llm" && (!row.model || !isSupportedGroqModel(row.model))
-      ? DEFAULT_GROQ_MODEL
-      : row.model;
 
-  const sanitizedName = legacyName && sanitizedModel ? modelLabel(sanitizedModel) : row.name;
+  // Migrate the retired Qwen ID to its supported successor.
+  const modelMigrations: Record<string, string> = {
+    "qwen/qwen3.6-27b": DEFAULT_GROQ_MODEL,
+  };
+
+  let normalizedModel = row.model;
+
+  if (row.kind === "llm") {
+    normalizedModel = normalizedModel
+      ? modelMigrations[normalizedModel] ?? normalizedModel
+      : DEFAULT_GROQ_MODEL;
+  }
+
+  const sanitizedName =
+    legacyName && normalizedModel
+      ? modelLabel(normalizedModel)
+      : row.name;
 
   return {
     ...row,
-    model: sanitizedModel,
+    model: normalizedModel,
     name: sanitizedName ?? row.name,
   };
 }
@@ -111,15 +123,19 @@ function toConfig(row: AgentRow): AgentConfig {
 
 export async function fetchAgents(): Promise<AgentRow[]> {
   await ensureMinimaxBaseline();
+
   const supabase = supabaseServer();
+
   const { data, error } = await supabase
     .from("agents")
     .select("*")
     .order("elo", { ascending: false });
+
   if (error) throw new Error(error.message);
+
   return (data ?? [])
-  .filter(shouldIncludeAgent)
-  .map(normalizeAgentRow) as AgentRow[];
+    .map(normalizeAgentRow)
+    .filter(shouldIncludeAgent) as AgentRow[];
 }
 
 export async function insertAgent(input: {
